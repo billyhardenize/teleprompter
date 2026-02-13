@@ -1,0 +1,1217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Teleprompter</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0a0a0a;
+    --surface: #141414;
+    --border: #2a2a2a;
+    --text: #e0e0e0;
+    --text-muted: #777;
+    --accent: #4a9eff;
+    --accent-hover: #6bb0ff;
+    --danger: #ef4444;
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  /* ── Edit Mode ── */
+  #edit-screen {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    padding: 24px 32px;
+    max-width: 900px;
+    margin: 0 auto;
+  }
+
+  #edit-screen header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 16px;
+    flex-shrink: 0;
+  }
+
+  #edit-screen h1 {
+    font-size: 1.4rem;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+
+  .toolbar {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+
+  .btn {
+    padding: 8px 20px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 0.85rem;
+    cursor: pointer;
+    transition: all 0.15s;
+    white-space: nowrap;
+  }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+
+  .btn-primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    font-weight: 600;
+  }
+  .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+
+  .btn-danger {
+    border-color: var(--danger);
+    color: var(--danger);
+  }
+  .btn-danger:hover { background: var(--danger); color: #fff; }
+
+  .btn-sm {
+    padding: 5px 12px;
+    font-size: 0.78rem;
+  }
+
+  /* ── Scripts Bar ── */
+  #scripts-bar {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 14px;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+  }
+
+  #scripts-bar select {
+    flex: 1;
+    min-width: 180px;
+    padding: 7px 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    font-size: 0.85rem;
+    outline: none;
+  }
+  #scripts-bar select:focus { border-color: var(--accent); }
+
+  #script-name-input {
+    padding: 7px 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    font-size: 0.85rem;
+    outline: none;
+    width: 200px;
+  }
+  #script-name-input:focus { border-color: var(--accent); }
+
+  .save-indicator {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+  .save-indicator.show { opacity: 1; }
+
+  #editor {
+    flex: 1;
+    width: 100%;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px;
+    color: var(--text);
+    font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', monospace;
+    font-size: 0.95rem;
+    line-height: 1.7;
+    resize: none;
+    outline: none;
+    tab-size: 2;
+  }
+  #editor:focus { border-color: var(--accent); }
+  #editor::placeholder { color: var(--text-muted); }
+
+  .hint {
+    margin-top: 12px;
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    text-align: center;
+    flex-shrink: 0;
+  }
+  .hint kbd {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1px 6px;
+    font-family: inherit;
+    font-size: 0.75rem;
+  }
+
+  /* Word count bar */
+  .editor-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 8px;
+    flex-shrink: 0;
+  }
+  .word-count {
+    font-size: 0.78rem;
+    color: var(--text-muted);
+  }
+
+  /* ── Prompter Mode ── */
+  #prompter-screen {
+    display: none;
+    height: 100vh;
+    position: relative;
+    overflow: hidden;
+  }
+
+  #prompter-screen.mirrored #scroll-content {
+    transform: scaleX(-1);
+  }
+
+  .prompter-gradient-top,
+  .prompter-gradient-bottom {
+    position: absolute;
+    left: 0; right: 0;
+    height: 18vh;
+    z-index: 10;
+    pointer-events: none;
+  }
+  .prompter-gradient-top {
+    top: 0;
+    background: linear-gradient(to bottom, var(--bg) 0%, transparent 100%);
+  }
+  .prompter-gradient-bottom {
+    bottom: 0;
+    background: linear-gradient(to top, var(--bg) 0%, transparent 100%);
+  }
+
+  .guide-line {
+    position: absolute;
+    top: 38%;
+    left: 5%;
+    right: 5%;
+    height: 2px;
+    background: var(--accent);
+    opacity: 0.25;
+    z-index: 11;
+    pointer-events: none;
+  }
+
+  #scroll-container {
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  #scroll-content {
+    padding: 60vh 10% 60vh 10%;
+    transition: none;
+  }
+
+  /* ── Rendered Markdown ── */
+  #scroll-content h1 {
+    font-size: 2.8rem;
+    font-weight: 700;
+    margin: 0.6em 0 0.4em;
+    color: #fff;
+  }
+  #scroll-content h2 {
+    font-size: 2.2rem;
+    font-weight: 600;
+    margin: 0.5em 0 0.35em;
+    color: #fff;
+  }
+  #scroll-content h3 {
+    font-size: 1.8rem;
+    font-weight: 600;
+    margin: 0.5em 0 0.3em;
+    color: #f0f0f0;
+  }
+  #scroll-content p {
+    font-size: 2rem;
+    line-height: 1.6;
+    margin: 0.4em 0;
+  }
+  #scroll-content ul, #scroll-content ol {
+    font-size: 2rem;
+    line-height: 1.6;
+    margin: 0.4em 0;
+    padding-left: 1.2em;
+  }
+  #scroll-content li { margin: 0.2em 0; }
+  #scroll-content strong { color: #fff; font-weight: 700; }
+  #scroll-content em { color: var(--accent); font-style: italic; }
+  #scroll-content code {
+    background: rgba(255,255,255,0.08);
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 0.9em;
+  }
+  #scroll-content blockquote {
+    border-left: 3px solid var(--accent);
+    padding-left: 1em;
+    margin: 0.5em 0;
+    opacity: 0.85;
+    font-size: 2rem;
+  }
+  #scroll-content hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 1.5em 0;
+  }
+
+  /* ── HUD ── */
+  #hud {
+    position: absolute;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 20;
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    background: rgba(20,20,20,0.85);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 10px 20px;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+  #prompter-screen:hover #hud,
+  #hud.visible { opacity: 1; }
+
+  #hud .speed-display {
+    font-variant-numeric: tabular-nums;
+    min-width: 48px;
+    text-align: center;
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  #hud .btn {
+    padding: 5px 14px;
+    font-size: 0.78rem;
+  }
+
+  .hud-divider {
+    width: 1px;
+    height: 20px;
+    background: var(--border);
+  }
+
+  .status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #555;
+    transition: background 0.2s;
+  }
+  .status-dot.playing { background: #4ade80; }
+  .status-dot.paused { background: #facc15; }
+
+  /* ── Time remaining ── */
+  .time-remaining {
+    font-variant-numeric: tabular-nums;
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    min-width: 50px;
+    text-align: center;
+  }
+
+  /* ── Voice / WPM indicator ── */
+  .voice-indicator {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.75rem;
+    color: var(--text-muted);
+  }
+  .voice-indicator .mic-icon {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #555;
+    transition: background 0.2s;
+  }
+  .voice-indicator .mic-icon.active {
+    background: #4ade80;
+    box-shadow: 0 0 6px rgba(74, 222, 128, 0.4);
+  }
+  .voice-indicator .mic-icon.listening {
+    background: #facc15;
+  }
+  .wpm-display {
+    font-variant-numeric: tabular-nums;
+    min-width: 65px;
+  }
+
+  /* ── Settings Panel ── */
+  #settings-panel {
+    display: none;
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 30;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 28px 32px;
+    min-width: 340px;
+  }
+  #settings-panel h2 {
+    font-size: 1rem;
+    margin-bottom: 16px;
+    font-weight: 600;
+  }
+  .setting-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 14px;
+    font-size: 0.85rem;
+  }
+  .setting-row label { color: var(--text-muted); }
+  .setting-row input[type="range"] {
+    width: 120px;
+    accent-color: var(--accent);
+  }
+  .setting-row .wpm-value {
+    font-variant-numeric: tabular-nums;
+    min-width: 55px;
+    text-align: right;
+    color: var(--text);
+    font-weight: 500;
+    font-size: 0.85rem;
+  }
+  .setting-group-label {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin: 18px 0 8px;
+    border-top: 1px solid var(--border);
+    padding-top: 14px;
+  }
+
+  .backdrop {
+    display: none;
+    position: absolute;
+    inset: 0;
+    background: rgba(0,0,0,0.6);
+    z-index: 25;
+  }
+</style>
+</head>
+<body>
+
+<!-- ── Edit Screen ── -->
+<div id="edit-screen">
+  <header>
+    <h1>Teleprompter</h1>
+    <div class="toolbar">
+      <button class="btn" id="load-demo-btn">Load Demo</button>
+      <button class="btn-primary btn" id="start-btn">Start Prompter</button>
+    </div>
+  </header>
+
+  <div id="scripts-bar">
+    <select id="script-select">
+      <option value="__new__">+ New Script</option>
+    </select>
+    <input type="text" id="script-name-input" placeholder="Script name...">
+    <button class="btn btn-sm" id="save-script-btn">Save</button>
+    <button class="btn btn-sm btn-danger" id="delete-script-btn">Delete</button>
+    <span class="save-indicator" id="save-indicator">Saved</span>
+  </div>
+
+  <textarea id="editor" placeholder="Paste or type your script here using Markdown...
+
+# My Presentation
+
+## Opening
+
+Hello everyone, welcome to the demo...
+
+- First point
+- Second point
+- **Important** point
+
+## Closing
+
+Thank you!"></textarea>
+
+  <div class="editor-footer">
+    <span class="word-count" id="word-count">0 words</span>
+    <p class="hint">
+      Supports Markdown: headings, bold, italic, lists, blockquotes, and more.
+    </p>
+  </div>
+</div>
+
+<!-- ── Prompter Screen ── -->
+<div id="prompter-screen">
+  <div class="prompter-gradient-top"></div>
+  <div class="guide-line"></div>
+  <div id="scroll-container">
+    <div id="scroll-content"></div>
+  </div>
+  <div class="prompter-gradient-bottom"></div>
+
+  <div class="backdrop" id="settings-backdrop"></div>
+  <div id="settings-panel">
+    <h2>Settings</h2>
+    <div class="setting-row">
+      <label>Font Size</label>
+      <input type="range" id="font-size-slider" min="1" max="4" step="0.2" value="2">
+    </div>
+    <div class="setting-row">
+      <label>Mirror</label>
+      <button class="btn btn-sm" id="mirror-toggle">Off</button>
+    </div>
+
+    <div class="setting-group-label">Speaking Pace</div>
+    <div class="setting-row">
+      <label>Est. WPM</label>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <input type="range" id="wpm-slider" min="80" max="220" step="5" value="140">
+        <span class="wpm-value" id="wpm-value">140</span>
+      </div>
+    </div>
+
+    <div class="setting-group-label">Voice Mode</div>
+    <div class="setting-row">
+      <label>Silence delay</label>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <input type="range" id="silence-slider" min="0.2" max="3" step="0.1" value="0.5">
+        <span class="wpm-value" id="silence-value">0.5s</span>
+      </div>
+    </div>
+
+    <div style="margin-top:18px; text-align:right;">
+      <button class="btn btn-sm" id="close-settings-btn">Close</button>
+    </div>
+  </div>
+
+  <div id="hud">
+    <div class="status-dot" id="status-dot"></div>
+
+    <button class="btn" id="slower-btn">&minus;</button>
+    <div class="speed-display" id="speed-display">1.0x</div>
+    <button class="btn" id="faster-btn">+</button>
+
+    <div class="hud-divider"></div>
+
+    <div class="time-remaining" id="time-remaining">--:--</div>
+
+    <div class="hud-divider"></div>
+
+    <div class="voice-indicator">
+      <div class="mic-icon" id="mic-icon"></div>
+      <span class="wpm-display" id="live-wpm">-- wpm</span>
+    </div>
+    <button class="btn" id="voice-toggle-btn">Voice Disabled</button>
+
+    <div class="hud-divider"></div>
+
+    <button class="btn" id="settings-btn">Settings</button>
+    <button class="btn" id="back-btn">Edit</button>
+  </div>
+</div>
+
+<script>
+  // ── Minimal Markdown Parser ──
+  function parseMd(src) {
+    let html = '';
+    const lines = src.split('\n');
+    let i = 0;
+    let inUl = false, inOl = false;
+
+    function closeList() {
+      if (inUl) { html += '</ul>'; inUl = false; }
+      if (inOl) { html += '</ol>'; inOl = false; }
+    }
+
+    function inline(text) {
+      return text
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/`(.+?)`/g, '<code>$1</code>')
+        .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+        .replace(/__(.+?)__/g, '<strong>$1</strong>')
+        .replace(/\*(.+?)\*/g, '<em>$1</em>')
+        .replace(/_(.+?)_/g, '<em>$1</em>')
+        .replace(/~~(.+?)~~/g, '<s>$1</s>')
+        .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2">$1</a>');
+    }
+
+    while (i < lines.length) {
+      const line = lines[i];
+      if (line.trim() === '') { closeList(); i++; continue; }
+
+      const hMatch = line.match(/^(#{1,6})\s+(.*)/);
+      if (hMatch) {
+        closeList();
+        const level = hMatch[1].length;
+        html += `<h${level}>${inline(hMatch[2])}</h${level}>`;
+        i++; continue;
+      }
+
+      if (/^(-{3,}|\*{3,}|_{3,})\s*$/.test(line.trim())) {
+        closeList(); html += '<hr>'; i++; continue;
+      }
+
+      if (line.match(/^>\s?(.*)/)) {
+        closeList();
+        let bq = '';
+        while (i < lines.length && lines[i].match(/^>\s?(.*)/)) {
+          bq += lines[i].replace(/^>\s?/, '') + '\n'; i++;
+        }
+        html += `<blockquote>${parseMd(bq.trim())}</blockquote>`;
+        continue;
+      }
+
+      if (line.match(/^[\-\*\+]\s+(.*)/)) {
+        if (!inUl) { closeList(); html += '<ul>'; inUl = true; }
+        html += `<li>${inline(line.replace(/^[\-\*\+]\s+/, ''))}</li>`;
+        i++; continue;
+      }
+
+      if (line.match(/^\d+\.\s+(.*)/)) {
+        if (!inOl) { closeList(); html += '<ol>'; inOl = true; }
+        html += `<li>${inline(line.replace(/^\d+\.\s+/, ''))}</li>`;
+        i++; continue;
+      }
+
+      closeList();
+      let para = '';
+      while (i < lines.length && lines[i].trim() !== '' &&
+             !lines[i].match(/^#{1,6}\s/) &&
+             !lines[i].match(/^[\-\*\+]\s+/) &&
+             !lines[i].match(/^\d+\.\s+/) &&
+             !lines[i].match(/^>\s/) &&
+             !/^(-{3,}|\*{3,}|_{3,})\s*$/.test(lines[i].trim())) {
+        para += (para ? ' ' : '') + lines[i].trim(); i++;
+      }
+      html += `<p>${inline(para)}</p>`;
+    }
+
+    closeList();
+    return html;
+  }
+
+  // ── Utility: count words in markdown source (strips syntax) ──
+  function countWords(md) {
+    const stripped = md
+      .replace(/^#{1,6}\s+/gm, '')
+      .replace(/(\*\*|__|~~|`)/g, '')
+      .replace(/^[\-\*\+]\s+/gm, '')
+      .replace(/^\d+\.\s+/gm, '')
+      .replace(/^>\s?/gm, '')
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/^(-{3,}|\*{3,}|_{3,})\s*$/gm, '')
+      .trim();
+    if (!stripped) return 0;
+    return stripped.split(/\s+/).length;
+  }
+
+  function formatTime(seconds) {
+    if (!isFinite(seconds) || seconds < 0) return '--:--';
+    const m = Math.floor(seconds / 60);
+    const s = Math.floor(seconds % 60);
+    return m + ':' + String(s).padStart(2, '0');
+  }
+
+  // ── State ──
+  let scrollY = 0;
+  let speed = 1;
+  let playing = false;
+  let animFrame = null;
+  let lastTime = 0;
+  let fontSize = 2;
+  let estWpm = 140;
+  let silenceDelay = 0.5;
+  let totalWords = 0;
+  let currentScriptId = null;
+
+  // Voice mode state
+  let voiceMode = false;
+  let recognition = null;
+  let voiceWordTimestamps = []; // timestamps of words detected
+  let liveWpm = 0;
+
+  // ── Elements ──
+  const editScreen = document.getElementById('edit-screen');
+  const prompterScreen = document.getElementById('prompter-screen');
+  const editor = document.getElementById('editor');
+  const scrollContent = document.getElementById('scroll-content');
+  const speedDisplay = document.getElementById('speed-display');
+  const statusDot = document.getElementById('status-dot');
+  const hud = document.getElementById('hud');
+  const settingsPanel = document.getElementById('settings-panel');
+  const settingsBackdrop = document.getElementById('settings-backdrop');
+  const fontSizeSlider = document.getElementById('font-size-slider');
+  const wpmSlider = document.getElementById('wpm-slider');
+  const wpmValue = document.getElementById('wpm-value');
+  const silenceSlider = document.getElementById('silence-slider');
+  const silenceValueEl = document.getElementById('silence-value');
+  const timeRemainingEl = document.getElementById('time-remaining');
+  const liveWpmEl = document.getElementById('live-wpm');
+  const micIcon = document.getElementById('mic-icon');
+  const voiceToggleBtn = document.getElementById('voice-toggle-btn');
+  const scriptSelect = document.getElementById('script-select');
+  const scriptNameInput = document.getElementById('script-name-input');
+  const saveIndicator = document.getElementById('save-indicator');
+  const wordCountEl = document.getElementById('word-count');
+
+  // ══════════════════════════════════════
+  // ── Local Storage & Script Management ──
+  // ══════════════════════════════════════
+
+  const STORAGE_KEY = 'teleprompter_scripts';
+  const SETTINGS_KEY = 'teleprompter_settings';
+
+  function loadScripts() {
+    try {
+      return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
+    } catch { return {}; }
+  }
+
+  function saveScripts(scripts) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(scripts));
+  }
+
+  function loadSettings() {
+    try {
+      return JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {};
+    } catch { return {}; }
+  }
+
+  function saveSettings(settings) {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  }
+
+  function populateScriptSelect() {
+    const scripts = loadScripts();
+    // Remove all except the "new" option
+    while (scriptSelect.options.length > 1) {
+      scriptSelect.remove(1);
+    }
+    for (const [id, script] of Object.entries(scripts)) {
+      const opt = document.createElement('option');
+      opt.value = id;
+      opt.textContent = script.name;
+      scriptSelect.appendChild(opt);
+    }
+    if (currentScriptId && scripts[currentScriptId]) {
+      scriptSelect.value = currentScriptId;
+    }
+  }
+
+  function generateId() {
+    return 's_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
+  }
+
+  function flashSaveIndicator() {
+    saveIndicator.classList.add('show');
+    clearTimeout(saveIndicator._t);
+    saveIndicator._t = setTimeout(() => saveIndicator.classList.remove('show'), 1500);
+  }
+
+  function saveCurrentScript() {
+    const name = scriptNameInput.value.trim() || 'Untitled Script';
+    const content = editor.value;
+    const scripts = loadScripts();
+
+    if (!currentScriptId) {
+      currentScriptId = generateId();
+    }
+
+    scripts[currentScriptId] = { name, content, updatedAt: Date.now() };
+    saveScripts(scripts);
+    populateScriptSelect();
+    scriptSelect.value = currentScriptId;
+    flashSaveIndicator();
+  }
+
+  function loadScript(id) {
+    const scripts = loadScripts();
+    if (scripts[id]) {
+      currentScriptId = id;
+      editor.value = scripts[id].content;
+      scriptNameInput.value = scripts[id].name;
+      scriptSelect.value = id;
+      updateWordCount();
+    }
+  }
+
+  function deleteCurrentScript() {
+    if (!currentScriptId) return;
+    const scripts = loadScripts();
+    const name = scripts[currentScriptId]?.name || 'this script';
+    if (!confirm(`Delete "${name}"?`)) return;
+    delete scripts[currentScriptId];
+    saveScripts(scripts);
+    currentScriptId = null;
+    editor.value = '';
+    scriptNameInput.value = '';
+    populateScriptSelect();
+    scriptSelect.value = '__new__';
+    updateWordCount();
+  }
+
+  function newScript() {
+    currentScriptId = null;
+    editor.value = '';
+    scriptNameInput.value = '';
+    scriptSelect.value = '__new__';
+    updateWordCount();
+  }
+
+  function updateWordCount() {
+    const count = countWords(editor.value);
+    wordCountEl.textContent = count + ' word' + (count !== 1 ? 's' : '');
+    // also update estimated time on edit screen
+    const mins = count / estWpm;
+    wordCountEl.textContent += ` · ~${formatTime(mins * 60)} at ${estWpm} wpm`;
+  }
+
+  // Auto-save on typing (debounced)
+  let autoSaveTimer = null;
+  editor.addEventListener('input', () => {
+    updateWordCount();
+    if (currentScriptId) {
+      clearTimeout(autoSaveTimer);
+      autoSaveTimer = setTimeout(() => {
+        saveCurrentScript();
+      }, 1000);
+    }
+  });
+
+  scriptSelect.addEventListener('change', (e) => {
+    if (e.target.value === '__new__') {
+      newScript();
+    } else {
+      loadScript(e.target.value);
+    }
+  });
+
+  document.getElementById('save-script-btn').addEventListener('click', saveCurrentScript);
+  document.getElementById('delete-script-btn').addEventListener('click', deleteCurrentScript);
+
+  // ══════════════════════════
+  // ── Prompter Actions ──
+  // ══════════════════════════
+
+  function startPrompter() {
+    const md = editor.value.trim();
+    if (!md) return;
+    totalWords = countWords(md);
+    scrollContent.innerHTML = parseMd(md);
+    applyFontSize();
+    scrollY = 0;
+    scrollContent.style.transform = `translateY(0px)`;
+    editScreen.style.display = 'none';
+    prompterScreen.style.display = 'block';
+    playing = false;
+    liveWpm = 0;
+    voiceWordTimestamps = [];
+    updateStatus();
+    updateTimeRemaining();
+  }
+
+  function backToEdit() {
+    cancelAnimationFrame(animFrame);
+    playing = false;
+    stopVoice();
+    prompterScreen.style.display = 'none';
+    editScreen.style.display = 'flex';
+  }
+
+  function togglePlay() {
+    playing = !playing;
+    updateStatus();
+    if (playing) { lastTime = performance.now(); tick(); }
+    else { cancelAnimationFrame(animFrame); }
+  }
+
+  function updateStatus() {
+    statusDot.className = 'status-dot ' + (playing ? 'playing' : 'paused');
+  }
+
+  function adjustSpeed(delta) {
+    speed = Math.round(Math.max(0.2, Math.min(5, speed + delta)) * 10) / 10;
+    speedDisplay.textContent = speed.toFixed(1) + 'x';
+  }
+
+  function getScrollProgress() {
+    const maxScroll = scrollContent.scrollHeight - window.innerHeight;
+    if (maxScroll <= 0) return 1;
+    return Math.min(1, Math.max(0, scrollY / maxScroll));
+  }
+
+  function updateTimeRemaining() {
+    const progress = getScrollProgress();
+    const wordsRemaining = Math.max(0, totalWords * (1 - progress));
+    const wpm = (voiceMode && liveWpm > 0) ? liveWpm : estWpm;
+    const secondsRemaining = (wordsRemaining / wpm) * 60;
+    timeRemainingEl.textContent = formatTime(secondsRemaining);
+  }
+
+  function tick() {
+    const now = performance.now();
+    const dt = (now - lastTime) / 1000;
+    lastTime = now;
+
+    const maxScroll = scrollContent.scrollHeight - window.innerHeight;
+    scrollY = Math.min(scrollY + speed * 60 * dt, maxScroll);
+    scrollContent.style.transform = `translateY(${-scrollY}px)`;
+
+    updateTimeRemaining();
+
+    if (scrollY < maxScroll) {
+      animFrame = requestAnimationFrame(tick);
+    } else {
+      playing = false;
+      updateStatus();
+    }
+  }
+
+  function applyFontSize() {
+    scrollContent.querySelectorAll('p, li, blockquote').forEach(el => {
+      el.style.fontSize = fontSize + 'rem';
+    });
+    scrollContent.querySelectorAll('h1').forEach(el => {
+      el.style.fontSize = (fontSize * 1.4) + 'rem';
+    });
+    scrollContent.querySelectorAll('h2').forEach(el => {
+      el.style.fontSize = (fontSize * 1.2) + 'rem';
+    });
+    scrollContent.querySelectorAll('h3').forEach(el => {
+      el.style.fontSize = (fontSize * 1.05) + 'rem';
+    });
+  }
+
+  // ══════════════════════════
+  // ── Voice Mode ──
+  // ══════════════════════════
+
+  function startVoice() {
+    if (!('webkitSpeechRecognition' in window || 'SpeechRecognition' in window)) {
+      alert('Speech Recognition is not supported in this browser. Please use Chrome.');
+      return;
+    }
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    recognition = new SpeechRecognition();
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.lang = 'en-GB';
+
+    let silenceTimer = null;
+    let lastWordCount = 0;
+
+    recognition.onresult = (event) => {
+      // Count words in latest result
+      let totalTranscriptWords = 0;
+      for (let i = 0; i < event.results.length; i++) {
+        const transcript = event.results[i][0].transcript.trim();
+        if (transcript) {
+          totalTranscriptWords += transcript.split(/\s+/).length;
+        }
+      }
+
+      // Record new words with timestamps
+      const newWords = totalTranscriptWords - lastWordCount;
+      if (newWords > 0) {
+        const now = Date.now();
+        for (let w = 0; w < newWords; w++) {
+          voiceWordTimestamps.push(now);
+        }
+        lastWordCount = totalTranscriptWords;
+      }
+
+      // Calculate live WPM from last 30 seconds
+      const cutoff = Date.now() - 30000;
+      voiceWordTimestamps = voiceWordTimestamps.filter(t => t > cutoff);
+      const elapsed = voiceWordTimestamps.length > 1
+        ? (voiceWordTimestamps[voiceWordTimestamps.length - 1] - voiceWordTimestamps[0]) / 1000
+        : 0;
+      if (elapsed > 2 && voiceWordTimestamps.length > 2) {
+        liveWpm = Math.round((voiceWordTimestamps.length / elapsed) * 60);
+        liveWpmEl.textContent = liveWpm + ' wpm';
+      }
+
+      // Speaking detected — start scrolling
+      micIcon.className = 'mic-icon active';
+      if (!playing) {
+        playing = true;
+        updateStatus();
+        lastTime = performance.now();
+        tick();
+      }
+
+      // Reset silence timer
+      clearTimeout(silenceTimer);
+      silenceTimer = setTimeout(() => {
+        // Silence detected — pause
+        micIcon.className = 'mic-icon listening';
+        if (playing) {
+          playing = false;
+          cancelAnimationFrame(animFrame);
+          updateStatus();
+        }
+      }, silenceDelay * 1000);
+    };
+
+    recognition.onend = () => {
+      // Auto-restart if voice mode still on
+      if (voiceMode && recognition) {
+        try { recognition.start(); } catch(e) {}
+      }
+    };
+
+    recognition.onerror = (event) => {
+      if (event.error === 'no-speech') return; // normal, just restart
+      if (event.error === 'aborted') return;
+      console.warn('Speech recognition error:', event.error);
+    };
+
+    try {
+      recognition.start();
+      voiceMode = true;
+      micIcon.className = 'mic-icon listening';
+      voiceToggleBtn.textContent = 'Voice Enabled';
+      voiceToggleBtn.style.borderColor = '#4ade80';
+      voiceToggleBtn.style.color = '#fff';
+      voiceToggleBtn.style.background = '#16a34a';
+    } catch(e) {
+      console.error('Could not start speech recognition', e);
+    }
+  }
+
+  function stopVoice() {
+    voiceMode = false;
+    if (recognition) {
+      try { recognition.stop(); } catch(e) {}
+      recognition = null;
+    }
+    micIcon.className = 'mic-icon';
+    voiceToggleBtn.textContent = 'Voice Disabled';
+    voiceToggleBtn.style.borderColor = '';
+    voiceToggleBtn.style.color = '';
+    voiceToggleBtn.style.background = '';
+    liveWpmEl.textContent = '-- wpm';
+    liveWpm = 0;
+  }
+
+  function toggleVoice() {
+    if (voiceMode) {
+      stopVoice();
+    } else {
+      startVoice();
+    }
+  }
+
+  // ══════════════════════════
+  // ── Demo Script ──
+  // ══════════════════════════
+
+  function loadDemo() {
+    editor.value = `# Welcome to My Demo
+
+## Introduction
+
+Hello everyone and thanks for joining. Today I'm going to walk you through our **new feature release** and show you how it all works.
+
+---
+
+## Key Points
+
+- The new dashboard gives users *real-time analytics*
+- We've improved load times by **40%**
+- The API now supports \`batch operations\`
+
+## What's Changed
+
+> This release represents our biggest update this quarter. We've listened to your feedback and made significant improvements.
+
+### Performance
+
+We rewrote the rendering pipeline. Everything is faster, smoother, and more reliable.
+
+### Design
+
+The UI has been refreshed with a cleaner look and better accessibility support.
+
+## Closing
+
+Thank you for watching! Questions are welcome at the end.`;
+    scriptNameInput.value = 'Demo Script';
+    updateWordCount();
+  }
+
+  // ══════════════════════════
+  // ── Event Listeners ──
+  // ══════════════════════════
+
+  document.getElementById('start-btn').addEventListener('click', startPrompter);
+  document.getElementById('back-btn').addEventListener('click', backToEdit);
+  document.getElementById('slower-btn').addEventListener('click', () => adjustSpeed(-0.2));
+  document.getElementById('faster-btn').addEventListener('click', () => adjustSpeed(0.2));
+  document.getElementById('load-demo-btn').addEventListener('click', loadDemo);
+  voiceToggleBtn.addEventListener('click', toggleVoice);
+
+  document.getElementById('settings-btn').addEventListener('click', () => {
+    settingsPanel.style.display = 'block';
+    settingsBackdrop.style.display = 'block';
+  });
+  document.getElementById('close-settings-btn').addEventListener('click', () => {
+    settingsPanel.style.display = 'none';
+    settingsBackdrop.style.display = 'none';
+  });
+  settingsBackdrop.addEventListener('click', () => {
+    settingsPanel.style.display = 'none';
+    settingsBackdrop.style.display = 'none';
+  });
+
+  document.getElementById('mirror-toggle').addEventListener('click', function() {
+    prompterScreen.classList.toggle('mirrored');
+    this.textContent = prompterScreen.classList.contains('mirrored') ? 'On' : 'Off';
+  });
+
+  fontSizeSlider.addEventListener('input', function() {
+    fontSize = parseFloat(this.value);
+    applyFontSize();
+  });
+
+  wpmSlider.addEventListener('input', function() {
+    estWpm = parseInt(this.value);
+    wpmValue.textContent = estWpm;
+    updateTimeRemaining();
+    const settings = loadSettings();
+    settings.estWpm = estWpm;
+    saveSettings(settings);
+  });
+
+  silenceSlider.addEventListener('input', function() {
+    silenceDelay = parseFloat(this.value);
+    silenceValueEl.textContent = silenceDelay.toFixed(1) + 's';
+    const settings = loadSettings();
+    settings.silenceDelay = silenceDelay;
+    saveSettings(settings);
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (prompterScreen.style.display !== 'block') return;
+    if (settingsPanel.style.display === 'block') {
+      if (e.key === 'Escape') {
+        settingsPanel.style.display = 'none';
+        settingsBackdrop.style.display = 'none';
+      }
+      return;
+    }
+
+    switch (e.key) {
+      case ' ':
+        e.preventDefault();
+        if (!voiceMode) togglePlay();
+        break;
+      case 'ArrowUp':
+        e.preventDefault();
+        adjustSpeed(0.2);
+        break;
+      case 'ArrowDown':
+        e.preventDefault();
+        adjustSpeed(-0.2);
+        break;
+      case 'ArrowLeft':
+        e.preventDefault();
+        scrollY = Math.max(0, scrollY - 200);
+        scrollContent.style.transform = `translateY(${-scrollY}px)`;
+        updateTimeRemaining();
+        break;
+      case 'ArrowRight':
+        e.preventDefault();
+        scrollY = Math.min(scrollContent.scrollHeight - window.innerHeight, scrollY + 200);
+        scrollContent.style.transform = `translateY(${-scrollY}px)`;
+        updateTimeRemaining();
+        break;
+      case 'v':
+        toggleVoice();
+        break;
+      case 'Escape':
+        backToEdit();
+        break;
+    }
+
+    hud.classList.add('visible');
+    clearTimeout(hud._hideTimeout);
+    hud._hideTimeout = setTimeout(() => hud.classList.remove('visible'), 2000);
+  });
+
+  // mouse wheel manual scroll
+  document.getElementById('scroll-container').addEventListener('wheel', (e) => {
+    e.preventDefault();
+    scrollY = Math.max(0, Math.min(
+      scrollContent.scrollHeight - window.innerHeight,
+      scrollY + e.deltaY
+    ));
+    scrollContent.style.transform = `translateY(${-scrollY}px)`;
+    updateTimeRemaining();
+  }, { passive: false });
+
+  // ══════════════════════════
+  // ── Init ──
+  // ══════════════════════════
+
+  // Restore saved settings
+  const savedSettings = loadSettings();
+  if (savedSettings.estWpm) {
+    estWpm = savedSettings.estWpm;
+    wpmSlider.value = estWpm;
+    wpmValue.textContent = estWpm;
+  }
+  if (savedSettings.silenceDelay != null) {
+    silenceDelay = savedSettings.silenceDelay;
+    silenceSlider.value = silenceDelay;
+    silenceValueEl.textContent = silenceDelay.toFixed(1) + 's';
+  }
+
+  // Populate scripts dropdown
+  populateScriptSelect();
+
+  // Load most recent script if any
+  const scripts = loadScripts();
+  const sortedScripts = Object.entries(scripts).sort((a, b) => (b[1].updatedAt || 0) - (a[1].updatedAt || 0));
+  if (sortedScripts.length > 0) {
+    loadScript(sortedScripts[0][0]);
+  }
+
+  updateWordCount();
+</script>
+</body>
+</html>
